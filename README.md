@@ -2,7 +2,7 @@
 
 ## 1. Mục tiêu
 - Xây dựng ứng dụng web bằng Python giúp tự động hóa việc quản lý bài tập nhóm: nhập danh sách lớp, giao việc (Riêng hoặc Chung), nhắc deadline qua email và tổng hợp điểm.
-- Đơn giản hóa việc truy cập: Nhóm trưởng đăng nhập bằng Gmail + mã OTP; thành viên chỉ cần nhập mã PIN 6 chữ số và nhập Gmail để xem công việc và nộp bài.
+- Đơn giản hóa việc truy cập: Người tạo đăng nhập bằng Gmail + mã OTP; thành viên chỉ cần nhập mã PIN 6 chữ số và nhập Gmail để xem công việc và nộp bài.
 
 ## 2. Thành viên nhóm 18
 - **Phạm Vũ Quỳnh Anh (MSSV: 202511885) – Trưởng nhóm:** Xây dựng, phát triển máy chủ (`server.py`, `server6.py`), tham gia phát triển giao diện (`index.html`), xử lý dữ liệu và kiểm thử.
