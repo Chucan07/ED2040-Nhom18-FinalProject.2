@@ -21,3 +21,12 @@ email_schedules.json    # Lịch gửi email nhắc hạn tự động
 danh_sach_lop/          # Chứa file danh sách sinh viên mẫu
 nop_bai/                # Thư mục lưu bài làm sinh viên nộp lên
 tests/                  # Mã nguồn kiểm thử
+
+## Link công khai trong email
+
+Khi máy chủ được triển khai tại một địa chỉ HTTPS công khai, đặt biến môi trường
+`PUBLIC_BASE_URL` thành origin của trang (ví dụ `https://ten-mien-cua-ban`) trước
+khi khởi động máy chủ. Link trong email giao việc, nhắc hạn và thông báo bài nộp
+sẽ dùng địa chỉ này. Nếu không đặt biến, giao diện dùng origin đang mở trong
+trình duyệt; các email tự động từ máy chủ không kèm link. Địa chỉ `127.0.0.1`
+chỉ truy cập được trên chính máy chủ.

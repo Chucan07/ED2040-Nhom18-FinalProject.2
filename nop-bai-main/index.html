@@ -1117,7 +1117,11 @@
     let selectedLoginProjectPin = "";
     let groupPinTicket = "";
     let serverGroupRevision = 0;
-    let emailConfig = { enabled: false, admin_enabled: false };
+    let emailConfig = {
+      enabled: false,
+      admin_enabled: false,
+      public_base_url: ""
+    };
     let emailSyncTimer;
     let groupSaveTimer;
 
@@ -1489,6 +1493,29 @@
         .replace(/=+$/g, "");
     }
 
+    function getAssignmentBaseUrl() {
+      if (emailConfig.public_base_url) return emailConfig.public_base_url;
+      const localHosts = ["localhost", "127.0.0.1", "::1", "[::1]"];
+      return localHosts.includes(window.location.hostname.toLowerCase())
+        ? ""
+        : window.location.origin;
+    }
+
+    function makeAssignmentLink(task) {
+      if (!task.shareToken) return "";
+      const baseUrl = getAssignmentBaseUrl();
+      if (!baseUrl) return "";
+      return baseUrl.replace(/\/+$/, "") + "/#assignment="
+        + encodeURIComponent(task.id) + "&token=" + encodeURIComponent(task.shareToken);
+    }
+
+    function appendAssignmentLink(body, task) {
+      const link = makeAssignmentLink(task);
+      return link && !body.includes(link)
+        ? body + "\n\nLink công việc: " + link
+        : body;
+    }
+
     async function copyAssignmentLink(task) {
       if (!task.shareToken) {
         showToast("Chưa tạo được liên kết công việc. Hãy lưu lại dữ liệu nhóm.");
@@ -1499,8 +1526,11 @@
         showToast("Chưa sao chép được link vì công việc chưa lưu được lên máy chủ.");
         return;
       }
-      const link = window.location.origin + "/#assignment="
-        + encodeURIComponent(task.id) + "&token=" + encodeURIComponent(task.shareToken);
+      const link = makeAssignmentLink(task);
+      if (!link) {
+        showToast("Cần mở trang bằng URL HTTPS công khai hoặc cấu hình PUBLIC_BASE_URL trước khi chia sẻ link.");
+        return;
+      }
       try {
         await navigator.clipboard.writeText(link);
         showToast("Đã sao chép!");
@@ -1535,9 +1565,11 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Không tải được cấu hình email.");
         emailConfig = result;
+        emailConfig.public_base_url = result.public_base_url || "";
         const status = document.getElementById("email-config-status");
         status.textContent = result.enabled
           ? "Máy chủ gửi email đã sẵn sàng qua " + (result.provider || "dịch vụ email") + "."
+            + (getAssignmentBaseUrl() ? "" : " Link công khai chưa được cấu hình.")
           : "Chưa gửi được email: người quản lý cần kết nối dịch vụ gửi thư trên máy chủ.";
       } catch (error) {
         console.error("Không khởi tạo được gửi email:", error);
@@ -1560,7 +1592,15 @@
       const response = await fetch("/api/notifications/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, title, body, task_id: taskId })
+        body: JSON.stringify({
+          email,
+          title,
+          body: appendAssignmentLink(
+            body,
+            data.tasks.find(task => task.id === taskId) || {}
+          ),
+          task_id: taskId
+        })
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Không gửi được email.");
@@ -1590,6 +1630,7 @@
         result?.late ? "Trạng thái: Nộp muộn." : "Trạng thái: Đúng hạn.",
         "Bài nộp: lần " + (result?.attempt || getNextSubmissionAttempt(task) - 1)
       ].filter(Boolean).join("\n");
+      const notificationBody = appendAssignmentLink(body, task);
 
       try {
         const response = await fetch("/api/notifications/send", {
@@ -1601,7 +1642,7 @@
           body: JSON.stringify({
             email: recipient,
             title,
-            body,
+            body: notificationBody,
             task_id: task.id
           })
         });

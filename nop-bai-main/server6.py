@@ -39,6 +39,8 @@ SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 SAFE_ASSIGNMENT_TOKEN = re.compile(r"^[A-Za-z0-9_-]{40,60}$")
 SAFE_STORED_NAME = re.compile(r"^lan-[0-9]{4}-[A-Za-z0-9._%\-]{1,220}$")
 EMAIL_PATTERN = re.compile(r"^[^@\s]{1,120}@[^@\s]{1,190}\.[^@\s]{2,}$")
+MAX_NOTIFICATION_TITLE_LENGTH = 200
+MAX_NOTIFICATION_BODY_LENGTH = 4000
 EMAIL_SCHEDULE_LOCK = threading.Lock()
 EMAIL_RATE_LOCK = threading.Lock()
 EMAIL_SEND_WINDOW_SECONDS = 60 * 60
@@ -60,6 +62,67 @@ GROUP_PIN_ATTEMPTS = defaultdict(deque)
 GROUP_PIN_CHALLENGES = {}
 ROSTER_UPLOAD_LIMIT = 5 * 1024 * 1024
 MAX_GROUP_DATA_SIZE = 4 * 1024 * 1024
+
+
+def normalize_public_base_url(value):
+    value = str(value or "").strip()
+    if not value:
+        return ""
+    try:
+        parsed = urlsplit(value)
+        parsed.port
+        valid = (
+            parsed.scheme == "https"
+            and bool(parsed.hostname)
+            and not parsed.username
+            and not parsed.password
+            and parsed.path in ("", "/")
+            and not parsed.query
+            and not parsed.fragment
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise RuntimeError(
+            "PUBLIC_BASE_URL phải là origin HTTPS, không chứa đường dẫn, query hoặc fragment."
+        )
+    return "https://" + parsed.netloc
+
+
+PUBLIC_BASE_URL = normalize_public_base_url(os.environ.get("PUBLIC_BASE_URL", ""))
+
+
+def make_assignment_url(task, base_url=None):
+    base_url = PUBLIC_BASE_URL if base_url is None else normalize_public_base_url(base_url)
+    task_id = str(task.get("id", ""))
+    token = str(task.get("shareToken", ""))
+    if (
+        not base_url
+        or not SAFE_ID.fullmatch(task_id)
+        or not SAFE_ASSIGNMENT_TOKEN.fullmatch(token)
+    ):
+        return ""
+    return "%s/#assignment=%s&token=%s" % (
+        base_url,
+        quote(task_id, safe=""),
+        quote(token, safe=""),
+    )
+
+
+def get_task_assignment_url(task_id, project_id=None):
+    if not PUBLIC_BASE_URL:
+        return ""
+    with GROUP_DATA_LOCK:
+        task = next((
+            item for item in read_group_data().get("tasks", [])
+            if isinstance(item, dict)
+            and str(item.get("id", "")) == str(task_id)
+            and (
+                project_id is None
+                or str(item.get("projectId", "")) == str(project_id)
+            )
+        ), None)
+    return make_assignment_url(task) if task else ""
 
 
 def read_group_data():
@@ -336,6 +399,13 @@ def get_project_creator_name(project, members, fallback=""):
 
 
 def is_loopback_request(handler):
+    if any(handler.headers.get(name) for name in (
+        "Forwarded",
+        "X-Forwarded-For",
+        "X-Forwarded-Host",
+        "X-Forwarded-Proto",
+    )):
+        return False
     try:
         return ipaddress.ip_address(handler.client_address[0]).is_loopback
     except ValueError:
@@ -1028,6 +1098,9 @@ def notify_submission_saved(task, submitter_name, submitter_email, submission_ty
         "",
         "Hệ thống Quản lý bài tập nhóm",
     ])
+    assignment_url = make_assignment_url(task)
+    if assignment_url:
+        body += "\n\nLink công việc: %s" % assignment_url
 
     try:
         send_email(
@@ -1255,6 +1328,9 @@ def run_notification_scheduler():
                         ))
         for email, title, body, task_id, deadline_at, key, project_id in due_notifications:
             try:
+                assignment_url = get_task_assignment_url(task_id, project_id)
+                if assignment_url:
+                    body += "\n\nLink công việc: %s" % assignment_url
                 send_email(
                     email,
                     title,
@@ -1399,10 +1475,10 @@ def store_roster_file(file_bytes, original_name, root=ROSTER_UPLOAD_ROOT):
         if character.isalnum() or character in "._- "
     ).strip(" .")
     if (
-        not safe_name.lower().endswith((".xlsx", ".docx"))
+        not safe_name.lower().endswith((".xlsx", ".docx", ".csv"))
         or len(safe_name) > 180
     ):
-        raise ValueError("Chỉ nhận tên tệp .xlsx hoặc .docx hợp lệ.")
+        raise ValueError("Chỉ nhận tên tệp .xlsx, .docx hoặc .csv hợp lệ.")
     encoded_name = quote(safe_name, safe="._-")
     if len(encoded_name) > 220:
         raise ValueError("Tên tệp sau khi mã hóa quá dài.")
@@ -1526,6 +1602,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             send_json(self, 200, {
                 "enabled": email_is_configured(),
                 "provider": get_email_provider(),
+                "public_base_url": PUBLIC_BASE_URL,
             })
             return
 
@@ -3085,8 +3162,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     or not body
                     or "\r" in title
                     or "\n" in title
-                    or len(title) > 120
-                    or len(body) > 1000
+                    or len(title) > MAX_NOTIFICATION_TITLE_LENGTH
+                    or len(body) > MAX_NOTIFICATION_BODY_LENGTH
                 ):
                     send_json(self, 400, {"error": "Email hoặc nội dung thông báo không hợp lệ."})
                     return
