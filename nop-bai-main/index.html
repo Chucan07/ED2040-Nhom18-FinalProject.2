@@ -1579,15 +1579,12 @@
       }
     }
 
-    async function sendNotification(email, title, body, taskId, schedulesSynced = false) {
+    async function sendNotification(email, title, body, taskId) {
       if (!currentUser || currentUser.role !== "creator") {
         throw new Error("Chỉ người quản lý mới được gửi thông báo thủ công.");
       }
       if (!emailConfig.enabled) {
         throw new Error("Máy chủ chưa cấu hình hộp thư SMTP để gửi email.");
-      }
-      if (!schedulesSynced && !await syncEmailSchedules()) {
-        throw new Error("Chưa đồng bộ được email thành viên với máy chủ.");
       }
       const response = await fetch("/api/notifications/send", {
         method: "POST",
@@ -1719,14 +1716,17 @@
 
     async function sendAssignmentNotifications(tasks) {
       if (!emailConfig.enabled) {
-        return { sent: 0, failed: tasks.length };
+        return { sent: 0, failed: tasks.length, error: "Máy chủ chưa cấu hình dịch vụ gửi email." };
       }
-      const schedulesSynced = await syncEmailSchedules();
-      if (!schedulesSynced) {
-        return { sent: 0, failed: tasks.length };
+      let scheduleError = "";
+      try {
+        await syncEmailSchedules({ throwOnError: true });
+      } catch (error) {
+        scheduleError = error.message || "Không đồng bộ được lịch nhắc.";
       }
       let sent = 0;
       let failed = 0;
+      let firstError = "";
       for (const task of tasks) {
         try {
           const message = formatAssignmentEmail(task);
@@ -1734,16 +1734,16 @@
             getMemberEmail(task),
             message.title,
             message.body,
-            task.id,
-            true
+            task.id
           );
           sent += 1;
         } catch (error) {
           failed += 1;
+          if (!firstError) firstError = error.message || "Không gửi được email.";
           console.error("Không gửi được email giao công việc cho " + task.owner + ":", error);
         }
       }
-      return { sent, failed };
+      return { sent, failed, error: firstError, scheduleError };
     }
 
     function formatFeedbackEmail(task, status, comment = "") {
@@ -1815,25 +1815,29 @@
       emailSyncTimer = setTimeout(syncEmailSchedules, 500);
     }
 
-    async function syncEmailSchedules() {
+    async function syncEmailSchedules({ throwOnError = false } = {}) {
       clearTimeout(emailSyncTimer);
-      if (!currentUser || currentUser.role !== "creator" || !serverAvailable || !emailConfig.enabled) return false;
-      const schedules = data.tasks.flatMap(task => {
-        const email = getMemberEmail(task);
-        if (!email) return [];
-        const hasOnTimeSubmission = task.reviewStatus !== "redo"
-          && getTaskSubmissions(task).some(submission => submission.late !== true);
-        return [{
-          id: task.id,
-          email,
-          owner: task.owner,
-          task_name: task.name,
-          deadline_at: getTaskDeadlineDateTime(task).toISOString(),
-          completed: isTaskCompleted(task),
-          has_on_time_submission: hasOnTimeSubmission
-        }];
-      });
       try {
+        if (!currentUser || currentUser.role !== "creator") {
+          throw new Error("Hãy đăng nhập bằng tài khoản người quản lý để đồng bộ email.");
+        }
+        if (!serverAvailable) throw new Error("Không kết nối được máy chủ nhóm.");
+        if (!emailConfig.enabled) throw new Error("Máy chủ chưa cấu hình dịch vụ gửi email.");
+        const schedules = data.tasks.flatMap(task => {
+          const email = getMemberEmail(task);
+          if (!email) return [];
+          const hasOnTimeSubmission = task.reviewStatus !== "redo"
+            && getTaskSubmissions(task).some(submission => submission.late !== true);
+          return [{
+            id: task.id,
+            email,
+            owner: task.owner,
+            task_name: task.name,
+            deadline_at: getTaskDeadlineDateTime(task).toISOString(),
+            completed: isTaskCompleted(task),
+            has_on_time_submission: hasOnTimeSubmission
+          }];
+        });
         const response = await fetch("/api/notifications/schedules", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1844,6 +1848,7 @@
         return true;
       } catch (error) {
         console.error("Không đồng bộ được lịch email:", error);
+        if (throwOnError) throw error;
         showToast(error.message || "Không đồng bộ được lịch email.");
         return false;
       }
@@ -3471,8 +3476,12 @@
         const emailMessage = notificationResult.failed
           ? " Gửi email thành công " + notificationResult.sent + "/" + newTasks.length
             + "; chưa gửi được " + notificationResult.failed + " thư."
+            + (notificationResult.error ? " " + notificationResult.error : "")
           : " Đã gửi email thông báo cho " + notificationResult.sent + " người nhận.";
-        showToast(assignmentMessage + emailMessage);
+        const scheduleMessage = notificationResult.scheduleError
+          ? " Không đồng bộ được lịch nhắc: " + notificationResult.scheduleError
+          : "";
+        showToast(assignmentMessage + emailMessage + scheduleMessage);
       } else {
         showToast("Chưa lưu được công việc lên máy chủ; link người nộp chưa hoạt động.");
       }
@@ -3552,6 +3561,7 @@
               + (result.error || "Lỗi không xác định."));
           }
           totalImported += Number(result.imported) || 0;
+          if (Number.isSafeInteger(result.revision)) serverGroupRevision = result.revision;
           data.members = result.members;
           if (Array.isArray(result.tasks)) data.tasks = result.tasks;
           if (Array.isArray(result.evaluations)) data.evaluations = result.evaluations;

@@ -10,8 +10,26 @@
 
 ## 3. Cấu trúc thư mục
 text
-ED2040-Nhom18-FinalProject/
-server.py               # Máy chủ web, xử lý API, đọc file danh sách & gửi email
+ED2040-Nhom18-FinalProject/nop-bai-main/
+server.py               # Điểm khởi chạy máy chủ
+server6.py              # Tương thích ngược, gom module và khởi tạo máy chủ HTTP
+server_settings.py      # Cấu hình, giới hạn, khóa và trạng thái dùng chung
+server_data.py          # Dự án, thành viên, phiên đăng nhập và lưu dữ liệu nhóm
+server_storage.py       # Danh sách lớp, tệp bài nộp và thư mục lưu trữ
+server_email.py         # SMTP/Resend, giới hạn gửi và lịch nhắc
+http_utils.py           # Đọc JSON yêu cầu và trả JSON
+legacy_projects.py      # Các hàm dự án cũ còn giữ để tương thích
+api_auth.py             # Đăng nhập, đăng xuất và mã PIN
+api_projects.py         # Tạo và chọn dự án
+api_groups.py           # Dữ liệu nhóm và công việc
+api_roster.py           # Nhập danh sách lớp
+api_notifications.py    # Gửi thông báo và đồng bộ lịch email
+api_upload.py           # Tải bài nộp lên
+api_get.py              # Các yêu cầu đọc dữ liệu và giao diện
+api_put.py              # Các yêu cầu lưu bài nộp và danh sách lớp
+api_delete.py           # Các yêu cầu xóa dự án, bài nộp và danh sách lớp
+roster_parser.py        # Đọc danh sách lớp từ CSV, Excel và Word
+validation.py           # Quy tắc kiểm tra dữ liệu dùng chung
 setup_gmail.py          # Script cấu hình tài khoản Gmail SMTP
 index.html              # Giao diện web chính
 manifest.webmanifest    # Cấu hình web app
@@ -21,6 +39,12 @@ email_schedules.json    # Lịch gửi email nhắc hạn tự động
 danh_sach_lop/          # Chứa file danh sách sinh viên mẫu
 nop_bai/                # Thư mục lưu bài làm sinh viên nộp lên
 tests/                  # Mã nguồn kiểm thử
+
+Chạy ứng dụng từ thư mục `nop-bai-main`:
+
+```bash
+python3 server.py
+```
 
 ## Link công khai trong email
 
